@@ -110,7 +110,7 @@ def fetch(directory, url, commit, *paths):
     if 'llvm-project' in url:
         local = Path(os.environ.get(
             'G0245D_LLVM_SOURCE',
-            '/home/myth/WorkBuddy/2026-11-12-19-08-50/g0245d/workspace/tmp/tc-work/llvm-project'))
+            '.workbuddy/llvm-project'))  # 设 G0245D_LLVM_SOURCE 指向本机 llvm-project
         missing = [p for p in paths if not (local / p).is_dir()]
         if not missing:
             for p in paths:
