@@ -50,3 +50,6 @@ __pycache__/
 .env
 local.toml
 unixnu.local.toml
+
+# Local build scratch (xnu source extract etc; never belongs in Git)
+/workspace/
