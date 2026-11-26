@@ -60,6 +60,7 @@ def compile_one(source, destination, namespace=None):
                    '-D__PTHREAD_EXPOSE_INTERNALS__=1', '-DABSOLUTETIME_SCALAR_TYPE=1', '-DNEEDS_SCHED_CALL_T=1',
                    '-I', str(SOURCE / 'private'), '-I', str(SOURCE / 'include'), '-I', str(SOURCE),
                    '-I', str(framework / 'PrivateHeaders'), '-I', str(framework / 'Headers'),
+                   '-I', str(ROOT / '.cache/fakeroot/usr/include'),
                    '-Wno-deprecated-declarations', '-c', str(source), '-o', str(destination)]
     if namespace:
         command += ['-include', str(namespace)]

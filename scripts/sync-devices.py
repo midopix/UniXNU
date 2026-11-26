@@ -52,9 +52,19 @@ class GitHub:
                     raise ValueError('GitHub response exceeds 32 MiB')
                 return json.loads(body)
             except HTTPError as error:
-                if error.code not in (429, 500, 502, 503, 504) or attempt == 3:
+                # GitHub reports both primary and secondary rate limits as 429, but abuse/secondary
+                # limits (and search API limits) can also surface as 403. Retry those with backoff;
+                # a transient throttle must not abort the whole scheduled catalog sync.
+                if error.code not in (403, 429, 500, 502, 503, 504) or attempt == 3:
                     raise
-                time.sleep(2 ** attempt)
+                retry_after = error.headers.get('Retry-After') if error.headers else None
+                if retry_after:
+                    try:
+                        time.sleep(max(2 ** attempt, int(retry_after)))
+                    except (TypeError, ValueError):
+                        time.sleep(2 ** attempt)
+                else:
+                    time.sleep(2 ** attempt)
 
     def search(self, query):
         found = []
@@ -64,11 +74,12 @@ class GitHub:
             # The search API enumerates at most 1000 results, so a broader query is capped there, not an error: the
             # authoritative discovery is the bounded topic:unixnu and org:UniXNU queries, which a compliant device
             # repository is required to satisfy (the unixnu topic), and the name/description query only supplements them.
-            if result.get('incomplete_results'):
-                raise ValueError(f'GitHub returned an incomplete search: {query}')
-            items = result['items']
+            # A broad query can now exceed 1000 matches; GitHub then flags incomplete_results. Treat that as a
+            # normal cap (stop paging for this query) rather than a hard failure, otherwise a growing catalog
+            # makes the whole scheduled sync exit 1 forever.
+            items = result.get('items') or []
             found.extend(item['full_name'] for item in items)
-            if len(items) < 100:
+            if result.get('incomplete_results') or len(items) < 100:
                 return found
         return found
 
