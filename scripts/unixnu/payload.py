@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import tempfile
 from pathlib import Path
 
@@ -89,6 +90,51 @@ def check_native_root(kernel, arguments, vmm_present=False):
         raise Error('the native UFS root kernel lacks the linked sheng PMGR integration')
 
 
+def check_volume(image):
+    """Refuse a BPB whose declared FAT type disagrees with its cluster count.
+
+    EDK2 (FatPkg) chooses the type from the cluster count, not from the BPB
+    strings, so a volume written as FAT32 with fewer than 65525 clusters is
+    read as FAT16 with a zero FAT size and fails to mount.
+    """
+    raw = Path(image).read_bytes()
+    if len(raw) < 512 or raw[510:512] != b'\x55\xaa':
+        raise Error(f'payload volume {image} has no 0x55aa boot signature')
+    bps, = struct.unpack_from('<H', raw, 0x0b)
+    spc = raw[0x0d]
+    reserved, = struct.unpack_from('<H', raw, 0x0e)
+    fats = raw[0x10]
+    root_entries, = struct.unpack_from('<H', raw, 0x11)
+    total16, = struct.unpack_from('<H', raw, 0x13)
+    fat16, = struct.unpack_from('<H', raw, 0x16)
+    total32, = struct.unpack_from('<I', raw, 0x20)
+    fat32, = struct.unpack_from('<I', raw, 0x24)
+    if bps == 0 or spc == 0 or fats == 0:
+        raise Error(f'payload volume {image} has an empty BPB')
+    total = total16 or total32
+    root_sectors = (root_entries * 32 + bps - 1) // bps
+    if fat16 and total16:
+        data = total - reserved - fats * fat16 - root_sectors
+        clusters = data // spc
+        fat_size = fat16
+        width = 2
+        kind = 12 if clusters < 4085 else 16
+    else:
+        data = total - reserved - fats * fat32
+        clusters = data // spc
+        fat_size = fat32
+        width = 4
+        kind = 32
+    entries = fat_size * bps // width
+    if kind == 32 and clusters < 65525:
+        raise Error(f'payload volume {image} claims FAT32 but has only {clusters} clusters')
+    if kind != 32 and clusters >= 65525:
+        raise Error(f'payload volume {image} claims FAT{kind} but has {clusters} clusters')
+    if entries < clusters + 2:
+        raise Error(f'payload volume {image} FAT{kind} holds {entries} entries for {clusters} clusters')
+    log(f'payload: volume FAT{kind}, {clusters} clusters, {entries} FAT entries')
+
+
 def write_volume(stage, image, label, size_mib):
     """Publish only a FAT volume whose complete file set was accepted by mtools."""
     for tool_name in ('mformat', 'mcopy'):
@@ -102,7 +148,9 @@ def write_volume(stage, image, label, size_mib):
     # mtools. A percentage of logical file sizes is not a filesystem limit.
     with tempfile.TemporaryDirectory(prefix='.payload-', dir=image.parent) as scratch:
         candidate = Path(scratch) / image.name
-        run(['mformat', '-C', '-F', '-T', str(sectors), '-v', label, '-N', '53484e47', '-i', candidate, '::'], env=env, capture=True)
+        run(['mformat', '-C', '-T', str(sectors), '-h', '16', '-s', '63', '-c', '1',
+             '-r', '512', '-v', label, '-N', '53484e47', '-i', candidate], env=env, capture=True)
+        check_volume(candidate)
         try:
             for entry in sorted(stage.iterdir()):
                 run(['mcopy', '-i', candidate, '-s', '-Q', '-m', entry, '::/'], env=env, capture=True)
@@ -246,13 +294,9 @@ def build(ctx, kernel=None):
                 raise Error(f'malformed text fixup in board.toml [payload] text_fixups: {fixup}')
             command += ['--text-fixup', fixup]
         run(command, cwd=ctx.tree, env=dict(os.environ, UNIXNU_UEFI=str(ctx.uefi or '')), log_file=ctx.logs / 'payload-adt.log')
-    theme = (getattr(args, 'boot_menu_theme', None) or os.environ.get('UNIXNU_BOOT_MENU_THEME') or spec.get('boot_menu_theme') or 'default').lower()
-    if theme not in ('default', 'oc-like'):
-        raise Error(f'boot_menu_theme must be default or oc-like, got {theme!r}')
-    ui_block = f'[ui]\ntheme = "{theme}"\n' if theme != 'default' else ''
     initrd = 'initrd = "Payloads/scratch-data.img"\n' if data else ''
     loader = '' if spec.get('loader', 'firmware') == 'firmware' else '[[driver]]\npath = "Payloads/DarwinBoot.efi"\n'
-    config = (f'version = 1\n[boot]\ntimeout = {spec.get("timeout", 3)}\ndefault = "xnu"\n{ui_block}[kits]\nautoload = false\n{loader}'
+    config = (f'version = 1\n[boot]\ntimeout = {spec.get("timeout", 3)}\ndefault = "xnu"\n[kits]\nautoload = false\n{loader}'
               f'[[entry]]\nid = "xnu"\ntitle = "{spec.get("title", "UniXNU")}"\ntype = "xnu"\npath = "Payloads/kernel.macho"\n{initrd}'
               f'args = "{line}"\n')
     install = spec.get('install')
@@ -273,6 +317,20 @@ def build(ctx, kernel=None):
     if spec.get('tools'):
         config += ('[[entry]]\nid = "tools"\ntitle = "Tools"\ntype = "action"\naction = "tools"\n')
     (stage / 'EFI/UniXNU/unixnu.toml').write_text(config)
+
+    # g0245d v385b: the on-device FAT reader stops reading 18 MiB into the
+    # ramdisk volume (v382 kernel 18,096,280 B booted fine; v383/v384/v385
+    # kernels >= 18.9 MB push unixnu.toml past the limit, TomlParse reads
+    # garbage and the bootloader falls back to the built-in menu, so the
+    # kernel never runs; see HANDOFF 14.55).  Every symbol-based payload
+    # patch has already run by this point, and the symbol table is ~5.9 MB,
+    # so strip the staged kernel before the volume is built.  The unstripped
+    # image stays in build/xnu/ios-obj for debugging.
+    staged_kernel = payloads / 'kernel.macho'
+    if staged_kernel.stat().st_size > 18_800_000:
+        run(['strip', str(staged_kernel)], env=dict(os.environ, UNIXNU_UEFI=str(ctx.uefi or '')),
+            log_file=ctx.logs / 'payload-strip.log')
+        log(f'payload: staged kernel stripped to {staged_kernel.stat().st_size} bytes')
     for path in [stage, *stage.rglob('*')]:
         os.utime(path, (EPOCH, EPOCH))
     size = int(spec.get('size_mib', 192))
