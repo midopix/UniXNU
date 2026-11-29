@@ -6,8 +6,8 @@
   "anchor_note": "private_receipt_sha256 in evidence-summary.json anchors private receipts not distributed here",
   "files": {
     "diagnostics/g0245d/evidence-summary.json": {
-      "bytes": 4929,
-      "sha256": "56d0ebc517e54d6428325b517f6ef92c38b2f863acc1e0227c74b5de5aec5edb"
+      "bytes": 4841,
+      "sha256": "b36d0fbf7e5c7d2b5cbc69cf25d9143a6120178b085a1e4f119be8d23f21b898"
     },
     "docs/evidence/v471-watchdog-stopwatch.md": {
       "bytes": 3331,
