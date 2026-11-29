@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-29",
+  "scope": "G0245D msm8996 + XNU 8796.121.2 (Darwin 22.6.0, iOS 16.5 20F66); native-only, --skip-prelink; boot image v471",
+  "device": {
+    "codename": "G0245D",
+    "soc": "Qualcomm MSM8996",
+    "serial": "$G0245D_SERIAL",
+    "port_900e": "Qualcomm HS-USB Diagnostics 900E (COM3, 115200)"
+  },
+  "v471": {
+    "patch": "v470 (heartbeat UFS write disabled) + 4th word on v454 row = milliseconds since boot (CNTPCT_EL0 / CNTFRQ_EL0)",
+    "patch_count_changed": 1,
+    "kernel_sha256": "a4118c4923ed24538214a77cb74700da7ec6a0f541c5b6cf55fda47c12f7b9e5",
+    "kernel_bytes": 19540640,
+    "image_md5": "bc6a1831d23ae52e0aff704be815b5da",
+    "image_sha256": "431ea70ad3ce84b0aa2f2dc9b9638a048027e59a4da56f100771aa75d177ae56",
+    "image_bytes": 56741888,
+    "flash_time_local": "2026-11-29 21:30:05",
+    "flash_result": "ok",
+    "flash_seconds": 1.9,
+    "photo_time_local": "2026-11-29 21:31",
+    "photo_sha256": [
+      "268889c80350263a4d90cfc9ea7633708a968bd13d41caa46ddc3489e8cd12de",
+      "46fe136c952c68386ac91e3ffc45976c0881b7c984ffd831b93475568fcb02a4"
+    ],
+    "observation": {
+      "v454_row": "00000000 000021e3 000002b0 0008b470",
+      "v454_word4_ms": 570480,
+      "v454_word4_ms_decimal": 570480,
+      "v453_row": "00000001 0000029a 00050000 00060000",
+      "wdt_en": 1,
+      "wdt_sts_ticks": 666,
+      "wdt_bark_ticks": 327680,
+      "wdt_bite_ticks": 393216,
+      "wdt_sts_ms_at_32768hz": 20.3,
+      "hb307": "8720/8677 v371 asid",
+      "hb_current": 8720,
+      "hb_trace": 8677,
+      "hb_prior_snapshot": 9152,
+      "photos_identical": true
+    },
+    "supported_boundary": "On the flashed v471 image (md5 bc6a1831...) the two photos, taken ~1 minute after an ok flash at 21:30:05, show an identical v454 row whose 4th word is 0x8b470 = 570480 ms, far beyond BITE 12 s, while v453 STS is 0x29a = 666 ticks ~= 20 ms with BARK 0x50000 / BITE 0x60000. The rendered console is frozen and the two photos are byte-for-byte identical in the diagnostic rows. Under this association the 'APSS WDT bites at 12 s' hypothesis does not explain the observation, the watchdog had been recently petted, and the hb counter is a reading at the wedge instant rather than an elapsed-time counter.",
+    "not_established": [
+      "That CNTPCT_EL0 was zeroed at this boot: if it is not cleared on warm reset, 570480 ms is an accumulator, not boot-relative uptime",
+      "The exact PC or instruction at the wedge; no panic log or debugger was captured",
+      "That the hb 8720 vs prior 9152 delta is the same code path (dead point is timing-dependent)",
+      "That v469 permanent petting, not another reset source, caused the loss of the 900E observation window",
+      "That any userland, mountroot or launchd state was reached"
+    ],
+    "association_limitation": "Photo identity and chronology support the association to the flashed image, but do not independently prove image hash or flash transfer; the flash evidence is the separate state.json/auto-flash.log receipt whose sha256 is anchored below."
+  },
+  "sahara_900e": {
+    "transport": "The 900E port speaks Sahara (EDL), not AT/DIAG",
+    "hello_fields": {
+      "cmd": 1,
+      "length": 48,
+      "version": 2,
+      "version_min": 1,
+      "max_cmd_len": 1024,
+      "mode": 2,
+      "mode_meaning": "IMAGE_TX_PENDING"
+    },
+    "verified_sequence": [
+      "HELLO",
+      "HELLO_RESP(0x02)",
+      "END_TX(0x04, status=0x400)",
+      "DONE(0x05)",
+      "DONE_RESP(0x06)",
+      "RESET(0x07)",
+      "RESET_RESP(0x08)"
+    ],
+    "reset_confirmed": true,
+    "reset_confirmation": "auto-pipeline.log 2026-11-29 19:01:52 device enumeration cleared",
+    "supported_boundary": "Each command sent to COM3 returned the fixed 48-byte Sahara HELLO packet whose fields match the sahara_packet v2 layout; after HELLO_RESP the device returned END_TX, after DONE it returned RESET_RESP to RESET, and the pipeline log shows enumeration cleared immediately after. This supports that a software reset was issued and accepted.",
+    "not_established": [
+      "That MEMORY_DEBUG(mode=3) is supported on this device; not yet exercised after reset",
+      "That firehose programming can write flash over 900E; no programmer blob available"
+    ],
+    "association_limitation": "The enumeration-cleared log line is correlated in time with the RESET command but is not an independent proof of which subsystem reset the device."
+  },
+  "private_receipt_sha256": {
+    "v471-build": "01a6363e9aa02f65a4c390a6ec5519e551e1d799288d760cb918475b699b5fdf",
+    "v471-photo-observation": "a382f1bd146b428f55aa4da018c178a455bd8ecec011cfc2aca9026b5b9df37e",
+    "v469-permanent-pet-zombie": "54350fed08c115badd411bb9e4864e9c7a2446d78f7d982972be7f4f736b9523"
+  },
+  "original_flashed_image_md5": "bc6a1831d23ae52e0aff704be815b5da"
+}

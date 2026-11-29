@@ -3,17 +3,23 @@
 # on the v454 row so every photo is a timing measurement.
 set -o pipefail
 
-BASE=/home/myth
-DEV=$BASE/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
-SOC=$BASE/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
-UX=$BASE/UniXNU-runtime
+# Machine-independent build recipe. Every host-specific path comes from the
+# environment (source g0245d-env.sh, or set these on a fresh machine).
+#   G0245D_BASE   base directory holding repos + runtime   (e.g. $HOME)
+#   G0245D_DEV    device repo  UniXNU-g0245d-ios
+#   G0245D_SOC    SoC module   UniXNU-msm8996-common
+#   G0245D_UX     UniXNU-runtime with ./unixnu driver
+#   G0245D_PATCH  path to patch_v471.py (this directory by default)
+BASE=${G0245D_BASE:-$HOME}
+DEV=${G0245D_DEV:-$BASE/UniXNU-g0245d-ios}
+SOC=${G0245D_SOC:-$BASE/UniXNU-msm8996-common}
+UX=${G0245D_UX:-$BASE/UniXNU-runtime}
 O=$UX/out/g0245d/ios-16.5-20F66/g0245d
 W=$O/tree/.cache/xnu-work
-OUT=$BASE/g0245d-auto/auto/v471
-PATCH=/mnt/c/Users/Admin/WorkBuddy/2026-11-28-18-27-04/patch_v471.py
+OUT=${G0245D_OUT:-$BASE/g0245d-auto/auto/v471}
+PATCH=${G0245D_PATCH:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/patch_v471.py}
 
 [ -f "$BASE/g0245d-env.sh" ] && source "$BASE/g0245d-env.sh"
-export PATH="/home/myth/.workbuddy/binaries/gitlocal/bin:$PATH"
 mkdir -p "$OUT"
 cd "$UX" || exit 1
 

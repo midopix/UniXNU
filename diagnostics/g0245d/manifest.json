@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-29",
+  "scope": "public audit-chain files only; paths relative to repository root (not a whole-repo manifest)",
+  "sensitivity": "desensitized; no serial, no local home paths, no drive-letter paths",
+  "anchor_note": "private_receipt_sha256 in evidence-summary.json anchors private receipts not distributed here",
+  "files": {
+    "diagnostics/g0245d/evidence-summary.json": {
+      "bytes": 4929,
+      "sha256": "56d0ebc517e54d6428325b517f6ef92c38b2f863acc1e0227c74b5de5aec5edb"
+    },
+    "docs/evidence/v471-watchdog-stopwatch.md": {
+      "bytes": 3331,
+      "sha256": "5f7b08525d3128af240add64dd4063ef4f73e295700e39e38ff1ab933b7a7309"
+    }
+  }
+}
