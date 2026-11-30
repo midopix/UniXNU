@@ -1,0 +1,22 @@
+diff --git a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/Helper.S b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/Helper.S
+index 053012d..2dfa1e7 100644
+--- a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/Helper.S
++++ b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/Helper.S
+@@ -26,10 +26,13 @@ ASM_FUNC (SetupExceptionLevel2)
+   // Get current Hypervisor Configuration
+   mrs   x0, hcr_el2
+ 
+-  // Redirect Interrupts to EL2
+-  orr   x0, x0, #HCR_FIQ_BIT
+-  orr   x0, x0, #HCR_IRQ_BIT
+-  orr   x0, x0, #HCR_SERROR_BIT
++  // g0245d v497: DO NOT redirect physical IRQ/FIQ/SError to EL2.
++  // XNU runs at EL1 and never programs HCR_EL2, so with IMO/FMO/AMO set
++  // every interrupt is delivered to an EL2 vector that no longer exists
++  // after handoff, and EL1 never sees a single IRQ.
++  bic   x0, x0, #HCR_FIQ_BIT
++  bic   x0, x0, #HCR_IRQ_BIT
++  bic   x0, x0, #HCR_SERROR_BIT
+ 
+   // Write new Hypervisor Configuration
+   msr   hcr_el2, x0

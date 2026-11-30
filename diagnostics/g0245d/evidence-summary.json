@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "date": "2026-11-29",
-  "scope": "G0245D msm8996 + XNU 8796.121.2 (Darwin 22.6.0, iOS 16.5 20F66); native-only, --skip-prelink; boot image v471",
+  "date": "2026-11-30",
+  "scope": "G0245D msm8996 + XNU 8796.121.2 (Darwin 22.6.0, iOS 16.5 20F66); native-only, --skip-prelink; boot images v471 and v501",
   "device": {
     "codename": "G0245D",
     "soc": "Qualcomm MSM8996",
@@ -50,6 +50,56 @@
     ],
     "association_limitation": "Photo identity and chronology support the association to the flashed image, but do not independently prove image hash or flash transfer; the flash evidence is the separate state.json/auto-flash.log receipt whose sha256 is anchored below."
   },
+  "v501_gic_el1": {
+    "build_tag": "v501",
+    "image_md5": "9e538f0f0d0ddb2f5b5056aacd540008",
+    "receipt_status": "Flash/photo receipt for v501 has not been regenerated, so no anchor is published for it. A placeholder anchor is deliberately omitted rather than filled with a value that would defeat the purpose of anchoring.",
+    "prior_builds_same_device": ["v499 (785f01ef37db417ffcc87f36a18f0185)", "v500 (a4c11484189af0893980843ac369c6d7)"],
+    "row_gic": "GIC EL=1 SRE=1 PMR=f8 GRP1=1 GICD=00000012 irqE=0 | R o=0 w=0 i=00000002 g=0",
+    "row_v501": "v501 wk=0 ds=0 ds2=0 pd=00000000 i=00000002 c=00000000 w=00000002 s=3ff irq=0 da=0",
+    "readings": {
+      "wk_gicr_waker": 0,
+      "ds_gicd_ctlr_before": 0,
+      "ds2_gicd_ctlr_after_ns_write": 0,
+      "pd_gicr_ispendr0": 0,
+      "i_gicr_isenabler0_readback": 2,
+      "c_isenabler0_after_clear_bit1": 0,
+      "w_isenabler0_after_set_bit27": 2,
+      "s_icc_iar1_after_self_sgi1": 1023,
+      "irq_entries": 0,
+      "daif": 0,
+      "rd_offset": 0,
+      "igroupr0_readback": 0
+    },
+    "prior_evidence_reused": {
+      "v494": "setPop ran 478 times, CNTV deadline had not expired, DAIF showed IRQ/FIQ unmasked",
+      "v495": "CNTV_CTL.ISTATUS latched (cs=5) and ICC_HPPIR1 minimum was 0x01b (PPI 27 pending in group 1)",
+      "v496": "ICC_IAR1 handed out 27 exactly once (ak=1); CurrentEL=1; ID_AA64PFR0=0x2222 (EL2 and EL3 implemented)",
+      "v499_incident": "enabling PPI 27 while IRQs were unmasked drove the device into the 900E EDL port within ~50 s; every build after v500 masks IRQ around the redistributor pokes"
+    },
+    "supported_boundary": "On the flashed v501 image, with IRQ and FIQ unmasked inside EL1 and the GIC system registers enabled (SRE=1, PMR=0xf8, GRP1=1), writes to this redistributor are not rejected as a whole (clearing the pre-set SGI 1 enable bit reads back as cleared, c=0) while setting the virtual-timer PPI 27 enable bit in the same register in the same boot has no effect (w=0x2). A self-raised SGI 1, encoded per the architecture (target list [15:0], Aff1 [23:16], Aff2 [39:32], INTID [55:48]), is not delivered: ICC_IAR1_EL1 returns the spurious ID 0x3ff and the in-kernel IRQ counter stays at 0. A non-secure write of GICD_CTLR.DS has no effect, consistent with DS being secure-only, which invalidates the earlier v489/v491 assumption that DS could be set from XNU.",
+    "not_established": [
+      "Which of the two surviving explanations is true: PPI 27 and SGI 1 in a group non-secure software cannot program, or redistributor-to-CPU-interface group forwarding disabled",
+      "Any value of GICR_IGRPMODR0 or GICR_CTLR on this build; g=0 is a readback whose evidential value is low until a barriered write-read pair is captured",
+      "That the enable-register readbacks reflect this core's writes rather than a stale read; only dsb ordering was used, no independent confirmation path",
+      "That the virtual timer keeps asserting after ISPENDR0 sampled as 0 (a level PPI can de-assert between samples)",
+      "Any PC, fault address or panic string; only on-screen counters were captured",
+      "That the v499 crash into 900E was caused specifically by enabling PPI 27 with IRQs unmasked (best-supported, not proven)"
+    ],
+    "association_limitation": "The rows are rendered by the kernel under audit and photographed from the device screen; the build tag printed on the panel is produced by the same code path that prints the rows, so it identifies the build but is not an independent attestation. Image identity relies on the flash receipt, anchored as a private SHA256 below and not distributed here."
+  },
+  "uefi_hcr_el2_handoff": {
+    "finding": "Mu-Silicium SEC SetupExceptionLevel2 sets HCR_EL2.IMO|FMO|AMO, routing every physical IRQ/FIQ/SError to EL2. The XNU tree contains no write to HCR_EL2 at all, so after handoff to EL1 no interrupt can ever be taken there.",
+    "patch": "scripts/g0245d/uefi-sec-hcr-el2.patch",
+    "verified_in_image": "The three orr immediates at the SEC patch site are replaced by and-immediates in the packed FD; the resulting FD was embedded byte-identically in the v497/v498 images.",
+    "effect": "Clearing the routing bits did not by itself restore delivery: irqE stayed 0 in v497 and v498, so this is a co-existing defect that is now fixed, not the sole cause.",
+    "supported_boundary": "The claim that SEC sets IMO/FMO/AMO is read directly from the Mu-Silicium source; the claim that the shipped FD no longer sets them is verified by scanning the embedded FD for the replacement instruction words. The claim that XNU never writes HCR_EL2 is a whole-tree search result.",
+    "not_established": [
+      "That EDK2 itself continued to work with the bits cleared on every boot path (only the XNU handoff path was exercised)",
+      "That no other firmware stage re-sets HCR_EL2 after SEC",
+      "That the patch is upstreamable as-is; it changes interrupt routing for the whole platform"
+    ]
+  },
   "sahara_900e": {
     "transport": "The 900E port speaks Sahara (EDL), not AT/DIAG",
     "hello_fields": {
@@ -84,5 +134,6 @@
     "v471-photo-observation": "a382f1bd146b428f55aa4da018c178a455bd8ecec011cfc2aca9026b5b9df37e",
     "v469-permanent-pet-zombie": "54350fed08c115badd411bb9e4864e9c7a2446d78f7d982972be7f4f736b9523"
   },
-  "original_flashed_image_md5": "bc6a1831d23ae52e0aff704be815b5da"
+  "original_flashed_image_md5": "bc6a1831d23ae52e0aff704be815b5da",
+  "latest_flashed_image_md5": "9e538f0f0d0ddb2f5b5056aacd540008"
 }
