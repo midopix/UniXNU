@@ -256,6 +256,28 @@ def build(ctx, kernel=None):
     if spec.get('tools'):
         config += ('[[entry]]\nid = "tools"\ntitle = "Tools"\ntype = "action"\naction = "tools"\n')
     (stage / 'EFI/UniXNU/unixnu.toml').write_text(config)
+
+    # g0245d v385b: the on-device FAT reader stops reading 18 MiB into the
+    # ramdisk volume (v382 kernel 18,096,280 B booted fine; v383/v384/v385
+    # kernels >= 18.9 MB push unixnu.toml past the limit, TomlParse reads
+    # garbage and the bootloader falls back to the built-in menu, so the
+    # kernel never runs; see HANDOFF 14.55).  Every symbol-based payload
+    # patch has already run by this point, and the symbol table is ~5.9 MB,
+    # so strip the staged kernel before the volume is built.  The unstripped
+    # image stays in build/xnu/ios-obj for debugging.
+    # The strip must be cctools: GNU strip rejects Mach-O.  Prefer the one that
+    # ships with the toolchain over whatever PATH happens to resolve.
+    staged_kernel = payloads / 'kernel.macho'
+    if staged_kernel.stat().st_size > 18_800_000:
+        strip_bin = 'strip'
+        toolchain = os.environ.get('UNIXNU_TOOLCHAIN')
+        if toolchain:
+            candidate = Path(toolchain) / 'CommandLineTools/usr/bin/strip'
+            if candidate.exists():
+                strip_bin = str(candidate)
+        run([strip_bin, str(staged_kernel)], env=dict(os.environ, UNIXNU_UEFI=str(ctx.uefi or '')),
+            log_file=ctx.logs / 'payload-strip.log')
+        log(f'payload: staged kernel stripped to {staged_kernel.stat().st_size} bytes')
     for path in [stage, *stage.rglob('*')]:
         os.utime(path, (EPOCH, EPOCH))
     size = int(spec.get('size_mib', 192))

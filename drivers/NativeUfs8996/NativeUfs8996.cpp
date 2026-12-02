@@ -27,6 +27,12 @@
 #include <kern/debug.h>
 #include "Ufs8996Regs.h"
 
+// g0245d v321 (2026-11-24): on-screen probes.  There is no serial console and
+// no loginwindow yet, so the framebuffer trace ring is the only observation
+// channel; IORegistry properties alone are unreadable on this device.
+extern "C" void g0245d_trace(const char *label);
+extern "C" void g0245d_trace_u(const char *label, unsigned int value);
+
 // Volatile diagnostics surfaced on the boot page, mirroring ShengUfs so the
 // bring-up QR/keyframe can show probe progress without a serial console.
 uint32_t ufs8996_probe_calls = 0;
@@ -126,6 +132,7 @@ IOService *NativeUfs8996::probe(IOService *provider, SInt32 *score)
 bool NativeUfs8996::start(IOService *provider)
 {
   ufs8996_step = 1;
+  g0245d_trace("v321 ufs enter");
   if (!IOService::start(provider)) { return false; }
 
   // Publish the scope first: even a failed probe must never be mistaken for
@@ -135,6 +142,7 @@ bool NativeUfs8996::start(IOService *provider)
   auto fail = [&](const char *reason, uint32_t status) -> bool {
     ufs8996_failure = reason;
     ufs8996_status  = status;
+    g0245d_trace_u("v321 ufs FAIL", status);
     setProperty("UFS8996Failure", reason);
     setProperty("UFS8996Status", static_cast<unsigned long long>(status), 32);
     setProperty("UFS8996Probed", false);
@@ -149,6 +157,7 @@ bool NativeUfs8996::start(IOService *provider)
   if (!fBase) { return fail("mapped UFSHCI MMIO has a null virtual address", 2); }
   ufs8996_mapped = 1;
   ufs8996_step   = 2;
+  g0245d_trace("v321 ufs map ok");
 
   // Read-only snapshot. All offsets here are <= 0x2C and are stable across
   // UFSHCI 1.x/2.x. No register is written, including HCTRL.
@@ -161,6 +170,10 @@ bool NativeUfs8996::start(IOService *provider)
   ufs8996_ie    = read32(fBase, Ufs8996::REG_IE);
   ufs8996_hctrl = read32(fBase, Ufs8996::REG_HCTRL);
   ufs8996_step  = 3;
+  g0245d_trace_u("v321 ufs cap", ufs8996_cap);
+  g0245d_trace_u("v321 ufs ver", ufs8996_ver);
+  g0245d_trace_u("v321 ufs hcpid", ufs8996_hcpid);
+  g0245d_trace_u("v321 ufs hctrl", ufs8996_hctrl);
 
   uint32_t snapshot[8] = {
     ufs8996_cap, ufs8996_ver, ufs8996_hcpid, ufs8996_hcmid,
@@ -190,6 +203,7 @@ bool NativeUfs8996::start(IOService *provider)
   setProperty("UFS8996Probed", true);
   registerService();
   ufs8996_step = 5;
+  g0245d_trace("v321 ufs probed ok");
   return true;
 }
 
