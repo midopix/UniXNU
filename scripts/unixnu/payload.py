@@ -327,7 +327,10 @@ def build(ctx, kernel=None):
     # so strip the staged kernel before the volume is built.  The unstripped
     # image stays in build/xnu/ios-obj for debugging.
     staged_kernel = payloads / 'kernel.macho'
-    if staged_kernel.stat().st_size > 18_800_000:
+    # v626: the on-device FAT reader chokes once the unstripped kernel nears 18 MiB
+    # (unixnu.toml gets pushed past the readable window and the menu falls back).
+    # Allow forcing the strip that v624 got for free by being >18.8 MiB.
+    if staged_kernel.stat().st_size > 18_800_000 or os.environ.get("UNIXNU_FORCE_STRIP_KERNEL") == "1":
         # v414: best-effort strip: a full-prelink candidate has its string table
         # before the appended prelink segments; cctools strip rejects it. Keep
         # the candidate intact and let the loader decide instead of failing.
