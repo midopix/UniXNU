@@ -100,9 +100,18 @@ def resolve(ctx, modules):
     from .feeds import Module
     ctx.component_specs = selected(ctx, modules)
     entries = catalog(ctx)
+    # The board's own kit (board.toml [board].kit) lives in the device repository
+    # and is not a catalog component. tree.py links it into tree/kits/<kit>, so
+    # retain it here; otherwise build-boot-progress.py loses kits/<kit>/.
+    board_kit = ctx.board.get('board', {}).get('kit')
     result = {key: value for key, value in modules.items()
               if key[0] in ('refer', 'patch', 'package', 'script') or
-              (value.origin == 'local (--local-module)' and key[1] not in entries)}
+              (value.origin == 'local (--local-module)' and key[1] not in entries) or
+              (board_kit and key == ('kit', board_kit))}
+    if board_kit and ('kit', board_kit) not in result:
+        kit_path = ctx.device / 'kits' / board_kit
+        if kit_path.is_dir() and any(kit_path.iterdir()):
+            result[('kit', board_kit)] = Module('kit', board_kit, kit_path, 'device')
     for spec in ctx.component_specs:
         identifier, kind = spec['id'], spec['kind']
         key = (kind, identifier)

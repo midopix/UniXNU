@@ -87,6 +87,23 @@ def rewrite_sources():
         tool.write_text(text)
         info('patched SETUP/kextsymboltool/kextsymboltool.c: lseek() on /dev/null is not a write error')
 
+    # SETUP/json_compilation_db uses O_EXLOCK, a BSD-only open(2) flag absent from glibc.
+    # Preserve its exclusive-lock semantics with flock(2); without a lock parallel make
+    # corrupts the JSON compilation database.
+    tool = XNU / 'SETUP/json_compilation_db/json_compilation_db.c'
+    if tool.is_file():
+        text = tool.read_text()
+        if '| O_EXLOCK' in text:
+            text = text.replace('| O_EXLOCK', '')
+            text = text.replace('#include <sys/fcntl.h>',
+                                '#include <sys/fcntl.h>\n#include <sys/file.h>', 1)
+            anchor = '\tif (dstfd < 0) {\n\t\terr(EX_NOINPUT, "open(%s)", json_output);\n\t}\n'
+            assert anchor in text, 'open() error block not found'
+            lock = '\tif (flock(dstfd, LOCK_EX) < 0) {\n\t\terr(EX_UNAVAILABLE, "flock(%s)", json_output);\n\t}\n'
+            text = text.replace(anchor, anchor + lock, 1)
+            tool.write_text(text)
+            info('patched SETUP/json_compilation_db/json_compilation_db.c: flock() replaces O_EXLOCK')
+
     (FAKEROOT / 'usr/include').mkdir(parents=True, exist_ok=True)
     shutil.copyfile(HERE / 'TargetConditionals.h', FAKEROOT / 'usr/include/TargetConditionals.h')
 
@@ -101,6 +118,72 @@ def fetch(directory, url, commit, *paths):
                     ['-C', directory, 'fetch', '-q', '--depth', '1', '--filter=blob:none', url, commit],
                     ['-C', directory, 'checkout', '-q', 'FETCH_HEAD']):
         subprocess.run(['git', *map(str, command)], check=True)
+
+
+def emit_compile_record():
+    """Materialise the per-object compile records the archive builders replay.
+
+    macOS/Xcode writes one <name>.o.json next to each compiled object. The Linux
+    XNU helper instead appends every invocation into a single compile_commands.json
+    using a `command` string. The builders want a single record with an `arguments`
+    array, so split out each entry and write the per-object file.
+    """
+    import json, shlex
+    obj = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
+    db = obj / 'compile_commands.json'
+    if not db.is_file():
+        return
+    # The helper appends one JSON array per invocation; concurrent writes can leave
+    # several adjacent arrays. Decode a stream of documents.
+    text = db.read_text()
+    decoder = json.JSONDecoder()
+    entries, pos = [], 0
+    while pos < len(text):
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        if pos >= len(text):
+            break
+        part, end = decoder.raw_decode(text, pos)
+        entries.extend(part if isinstance(part, list) else [part])
+        pos = end
+
+    # Map source basename -> output record path. Covers all recipes in scripts/.
+    wanted = {
+        'IOPlatformExpert.cpp': 'iokit/DEVELOPMENT/IOPlatformExpert.cpo.json',
+        'startup.c': 'osfmk/DEVELOPMENT/startup.o.json',
+        'kern_exec.c': 'bsd/DEVELOPMENT/kern_exec.o.json',
+        'bsd_init.c': 'bsd/DEVELOPMENT/bsd_init.o.json',
+        'vfs_conf.c': 'bsd/DEVELOPMENT/vfs_conf.o.json',
+        'prng_random.c': 'osfmk/DEVELOPMENT/prng_random.o.json',
+    }
+    found = {}
+    for entry in entries:
+        src = Path(entry.get('file', '')).name
+        if src in wanted and src not in found:
+            found[src] = entry
+    for src, relative in wanted.items():
+        dest = obj / relative
+        entry = found.get(src)
+        if entry is None:
+            if not dest.is_file():
+                info(f'compile record missing for {src}')
+            continue
+        if dest.is_file():
+            continue
+        argv = shlex.split(entry['command'])
+        # XNU's make drives output via the implicit target name, so the compile
+        # record has no "-o". Xcode (macOS) records always include it, and the
+        # archive builders rewrite "-o <path>" to redirect output into build/.
+        # Materialise the implicit -o so that rewrite can work on Linux too.
+        if '-o' not in argv:
+            src_name = Path(entry['file']).name
+            out_name = src_name.rsplit('.', 1)[0] + ('.cpo' if src_name.endswith('.cpp') else '.o')
+            argv = argv + ['-o', out_name]
+        record = {'directory': entry['directory'], 'file': entry['file'],
+                  'arguments': argv}
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(record))
+        info(f'wrote {relative} from the XNU compile database')
 
 
 def build_cc_kext():
@@ -136,5 +219,7 @@ if __name__ == '__main__':
         rewrite_sources()
     elif mode == 'libs':
         build_cc_kext()
+    elif mode == 'records':
+        emit_compile_record()
     else:
-        sys.exit('usage: prepare-xnu.py source|libs')
+        sys.exit('usage: prepare-xnu.py source|libs|records')

@@ -84,6 +84,9 @@ for source in sources:
 kernel_names = kernel_names(ROOT, global_only=False)
 definitions = set().union(*(names(path, '-U') for path in objects))
 collisions = definitions & kernel_names
+# source_pthread_bootstrap.c is compiled without the namespace and calls the
+# registration entry point by its public name; keep that one definition global.
+collisions.discard('_pthread_start')
 if collisions:
     namespace = OUT / 'namespace.h'
     namespace.write_text(''.join(f'#define {name[1:]} pthread519_{name[1:]}\n' for name in sorted(collisions)))

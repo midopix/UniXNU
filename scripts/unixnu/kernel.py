@@ -6,6 +6,7 @@ import platform
 import shlex
 import shutil
 import struct
+import sys
 import tempfile
 from pathlib import Path
 
@@ -284,6 +285,11 @@ def build(ctx, modules):
         run(['python3', ctx.tree / 'scripts/prepare-storage-headers.py'], cwd=ctx.tree, env=env,
             log_file=ctx.logs / 'storage-headers.log')
     config = ctx.need_config()
+    # Linux: the bootstrap pass leaves the XNU compile database; materialise the single record the
+    # archive builders replay. macOS has this record from Xcode directly.
+    prep = ctx.tree / 'scripts/linux/prepare-xnu.py'
+    if sys.platform.startswith('linux') and prep.is_file():
+        run(['python3', prep, 'records'], cwd=ctx.tree, env=env, log_file=ctx.logs / 'compile-record.log')
     adreno_abi = adreno_abi_sha256(ctx) if config.get('XNU_NATIVE_ADRENO') and config.get('XNU_BUILD_ARCHIVES') else None
     build_archives(ctx, env)
     run(['bash', script], cwd=ctx.tree, env=env, log_file=ctx.logs / 'kernel.log')
